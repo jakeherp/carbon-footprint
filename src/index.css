@@ -1,0 +1,91 @@
+:root {
+  color-scheme: light;
+  --surface-0: #f4f3f0;
+  --surface-1: #fcfcfb;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #898781;
+  --grid: #e1e0d9;
+  --border: rgba(11, 11, 11, 0.1);
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --accent: #2a78d6;
+  --error-bg: #fdecec;
+  --error-fg: #8f1f1f;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--surface-0);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface-0: #111110;
+    --surface-1: #1a1a19;
+    --text-primary: #f0efec;
+    --text-secondary: #c3c2b7;
+    --grid: #2c2c2a;
+    --border: rgba(255, 255, 255, 0.1);
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --accent: #3987e5;
+    --error-bg: #3a1a1a;
+    --error-fg: #f3b4b4;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 1.6rem; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 1rem; margin: 0 0 12px; }
+.sub, .muted { color: var(--text-secondary); margin: 4px 0 0; }
+.muted { font-size: 0.875rem; }
+.note { margin-top: 12px; }
+
+header { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-end; margin-bottom: 24px; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-1); }
+.segmented button { border: 0; background: none; padding: 6px 12px; font: inherit; font-size: 0.875rem; color: var(--text-secondary); cursor: pointer; }
+.segmented button[aria-pressed='true'] { background: var(--accent); color: #fff; }
+.select { display: inline-flex; gap: 8px; align-items: center; font-size: 0.875rem; color: var(--text-secondary); }
+select { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+
+.error { background: var(--error-bg); color: var(--error-fg); padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; }
+.stale { opacity: 0.6; transition: opacity 0.2s; }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpi, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; }
+.kpi { display: flex; flex-direction: column; gap: 4px; }
+.kpi-label { font-size: 0.8rem; color: var(--text-secondary); }
+.kpi-value { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kpi.hero .kpi-value { font-size: 2.2rem; }
+.kpi-value small { font-size: 0.9rem; font-weight: 500; color: var(--text-secondary); }
+.card { margin-bottom: 16px; }
+
+.legend { display: flex; gap: 16px; font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 8px; }
+.legend i, .tooltip i, .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.legend small { color: var(--text-muted); margin-left: 2px; }
+.chart-plot { position: relative; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .grid { stroke: var(--grid); stroke-width: 1; }
+.chart .axis { fill: var(--text-muted); font-size: 11px; }
+.tooltip {
+  position: absolute; top: 8px; transform: translateX(-50%); pointer-events: none;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; font-size: 0.8rem; min-width: 170px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+.tooltip div { display: flex; align-items: center; color: var(--text-secondary); }
+.tooltip span { margin-left: auto; padding-left: 12px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.tooltip-total { border-top: 1px solid var(--grid); margin-top: 4px; padding-top: 4px; font-weight: 600; }
+
+details { margin-top: 12px; font-size: 0.85rem; }
+summary { cursor: pointer; color: var(--text-secondary); }
+table { width: 100%; border-collapse: collapse; font-size: 0.875rem; margin-top: 8px; }
+th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { font-weight: 500; color: var(--text-secondary); font-size: 0.8rem; }
+td { font-variant-numeric: tabular-nums; }
+.num { text-align: right; white-space: nowrap; }
+.factor { font-size: 0.8rem; color: var(--text-secondary); }
+.factor code { display: block; font-size: 0.72rem; color: var(--text-muted); word-break: break-all; }
