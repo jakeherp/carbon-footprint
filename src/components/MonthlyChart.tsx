@@ -1,10 +1,30 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { EmissionSource } from '../lib/types'
 import { fmtKg, monthLabel } from '../lib/format'
 
 /** Stacked monthly kgCO2e, one segment per source. Colour follows the source key, not its rank. */
 export function MonthlyChart({ sources, colorOf }: { sources: EmissionSource[]; colorOf: (key: string) => string }) {
   const [hover, setHover] = useState<number | null>(null)
+  // Only keyboard navigation is announced; announcing every mouse hover would be noise
+  const [viaKeyboard, setViaKeyboard] = useState(false)
+  // Draw at the real pixel width so axis text stays at its CSS size instead of scaling down on phones
+  const plotRef = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(760)
+  useEffect(() => {
+    const el = plotRef.current
+    if (!el) return
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(260, Math.round(entry.contentRect.width))))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  // WCAG 1.4.13: content shown on hover must be dismissible without moving the pointer
+  useEffect(() => {
+    if (hover === null) return
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && setHover(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hover])
 
   const months = [...new Set(sources.flatMap((s) => Object.keys(s.monthlyCo2eKg)))].sort()
   // Stack order: Scope 1 at the baseline, then Scope 2, then Scope 3
@@ -18,24 +38,60 @@ export function MonthlyChart({ sources, colorOf }: { sources: EmissionSource[]; 
   const yMax = step * Math.ceil(max / step)
   const ticks = Array.from({ length: Math.round(yMax / step) + 1 }, (_, i) => i * step)
 
-  const W = 760, H = 280, padL = 48, padR = 8, padT = 12, padB = 28
+  const W = width, H = 280, padL = 44, padR = 8, padT = 12, padB = 28
   const plotW = W - padL - padR, plotH = H - padT - padB
   const band = plotW / Math.max(1, rows.length)
   const barW = Math.min(36, band * 0.6)
   const y = (v: number) => padT + plotH - (v / yMax) * plotH
   const GAP = 2
 
+  const totalOf = (r: (typeof rows)[number]) => r.parts.reduce((a, p) => a + p.kg, 0)
+  const describe = (r: (typeof rows)[number]) =>
+    `${monthLabel(r.month, true)}: total ${fmtKg(totalOf(r))}; ` + r.parts.map((p) => `${p.label} ${fmtKg(p.kg)}`).join(', ')
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    const last = rows.length - 1
+    const next =
+      e.key === 'ArrowRight' ? Math.min(last, (hover ?? -1) + 1)
+      : e.key === 'ArrowLeft' ? Math.max(0, (hover ?? rows.length) - 1)
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : undefined
+    if (next === undefined) return
+    e.preventDefault()
+    setViaKeyboard(true)
+    setHover(next)
+  }
+
+  const peak = rows.reduce<(typeof rows)[number] | null>((a, r) => (!a || totalOf(r) > totalOf(a) ? r : a), null)
+
   return (
     <div className="chart">
-      <div className="legend" aria-hidden>
+      <div className="legend">
         {stack.map((s) => (
           <span key={s.key}>
-            <i style={{ background: colorOf(s.key) }} /> {s.label} <small>Scope {s.scope}</small>
+            <i aria-hidden style={{ background: colorOf(s.key) }} /> {s.label} <small>Scope {s.scope}</small>
           </span>
         ))}
       </div>
-      <div className="chart-plot">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Monthly emissions in kgCO2e by source">
+      <div
+        ref={plotRef}
+        className="chart-plot"
+        role="group"
+        tabIndex={0}
+        aria-label={
+          `Monthly emissions chart, ${rows.length} months` +
+          (peak ? `, highest ${monthLabel(peak.month, true)} at ${fmtKg(totalOf(peak))}` : '') +
+          '. Use the left and right arrow keys to read each month.'
+        }
+        onKeyDown={onKeyDown}
+        onBlur={() => {
+          setHover(null)
+          setViaKeyboard(false)
+        }}
+      >
+        {/* The picture is for sighted users; keyboard announcements and the table carry the same data */}
+        <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false">
           {ticks.map((t) => (
             <g key={t}>
               <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} className="grid" />
@@ -63,49 +119,67 @@ export function MonthlyChart({ sources, colorOf }: { sources: EmissionSource[]; 
                   return <path key={p.key} d={d} fill={colorOf(p.key)} opacity={hover === null || hover === i ? 1 : 0.45} />
                 })}
                 <text x={cx} y={H - 8} className="axis" textAnchor="middle">
-                  {rows.length > 14 && i % 2 ? '' : monthLabel(r.month)}
+                  {/* Thin out labels when columns are narrower than a label (~32 px) */}
+                  {i % Math.ceil(32 / band) ? '' : monthLabel(r.month)}
                 </text>
                 {/* Hit target: the full column, wider than the bar */}
-                <rect x={cx - band / 2} y={padT} width={band} height={plotH} fill="transparent"
-                  onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} />
+                <rect data-testid={`month-${r.month}`} x={cx - band / 2} y={padT} width={band} height={plotH} fill="transparent"
+                  onMouseEnter={() => {
+                    setViaKeyboard(false)
+                    setHover(i)
+                  }}
+                  onMouseLeave={() => setHover(null)} />
               </g>
             )
           })}
         </svg>
         {hover !== null && (
-          <div className="tooltip" style={{ left: `${((padL + band * hover + band / 2) / W) * 100}%` }}>
+          <div className="tooltip" data-testid="chart-tooltip" aria-hidden="true" style={{ left: `${clampPct(((padL + band * hover + band / 2) / W) * 100)}%` }}>
             <strong>{monthLabel(rows[hover].month, true)}</strong>
             {[...rows[hover].parts].reverse().map((p) => (
               <div key={p.key}>
-                <i style={{ background: colorOf(p.key) }} /> {p.label} <span>{fmtKg(p.kg)}</span>
+                <i aria-hidden style={{ background: colorOf(p.key) }} /> {p.label} <span>{fmtKg(p.kg)}</span>
               </div>
             ))}
             <div className="tooltip-total">
-              Total <span>{fmtKg(rows[hover].parts.reduce((a, p) => a + p.kg, 0))}</span>
+              Total <span>{fmtKg(totalOf(rows[hover]))}</span>
             </div>
           </div>
         )}
       </div>
+      <p className="sr-only" aria-live="polite" data-testid="chart-announcer">
+        {viaKeyboard && hover !== null ? describe(rows[hover]) : ''}
+      </p>
       <details>
         <summary>Show as table</summary>
-        <table>
-          <thead>
-            <tr><th>Month</th>{stack.map((s) => <th key={s.key}>{s.label}</th>)}<th>Total</th></tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.month}>
-                <td>{monthLabel(r.month, true)}</td>
-                {r.parts.map((p) => <td key={p.key}>{fmtKg(p.kg)}</td>)}
-                <td>{fmtKg(r.parts.reduce((a, p) => a + p.kg, 0))}</td>
+        <div className="table-scroll" role="region" aria-label="Monthly emissions table" tabIndex={0}>
+          <table>
+            <caption className="sr-only">Monthly emissions in kg CO₂e by source</caption>
+            <thead>
+              <tr>
+                <th scope="col">Month</th>
+                {stack.map((s) => <th scope="col" className="num" key={s.key}>{s.label}</th>)}
+                <th scope="col" className="num">Total</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.month}>
+                  <th scope="row">{monthLabel(r.month, true)}</th>
+                  {r.parts.map((p) => <td className="num" key={p.key}>{fmtKg(p.kg)}</td>)}
+                  <td className="num">{fmtKg(totalOf(r))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </details>
     </div>
   )
 }
+
+/** Keep the tooltip inside the plot near the edges (it is centred on the column). */
+const clampPct = (pct: number) => Math.min(85, Math.max(15, pct))
 
 function niceCeil(v: number) {
   const mag = 10 ** Math.floor(Math.log10(v))

@@ -8,8 +8,10 @@ export interface Lever {
   title: string
   scope: 1 | 2 | 3
   savingKg: number
-  /** How the number was derived, shown to the user and given to the model. */
+  /** How the number was derived, shown to the user. */
   basis: string
+  /** Plain-language facts for the model: what the option means for this household, and what it doesn't. */
+  context: string
 }
 
 // Assumptions, stated so they can be challenged
@@ -40,6 +42,7 @@ export async function computeLevers(sources: EmissionSource[], flights: FlightRo
         scope: 1,
         savingKg: heatingKg * THERMOSTAT_SAVING,
         basis: `${Math.round(heatingKwh)} kWh of space heating (gas above the summer baseload) × ${THERMOSTAT_SAVING * 100}%`,
+        context: 'Lower the heating set point by 1 °C. Free and immediate. Applies to space heating only, not hot water.',
       })
     if (elec) {
       const heatDemand = gas.totalActivity * BOILER_EFFICIENCY
@@ -50,6 +53,9 @@ export async function computeLevers(sources: EmissionSource[], flights: FlightRo
         scope: 1,
         savingKg: gas.co2eKg - hpKg,
         basis: `${Math.round(heatDemand)} kWh heat ÷ SCOP ${HEAT_PUMP_SCOP} × grid ${elec.intensity.toFixed(3)} kg/kWh, vs gas`,
+        context:
+          'Replace the gas boiler with an air-source heat pump, which runs on electricity. Large upfront cost and ' +
+          'an installer survey are needed; government grants may apply. Saving grows as the grid decarbonises.',
       })
     }
   }
@@ -68,6 +74,9 @@ export async function computeLevers(sources: EmissionSource[], flights: FlightRo
       scope: 3,
       savingKg: sum(rail),
       basis: `${short.length} flight(s) ≤ ${RAIL_MAX_KM} km (${short.map((f) => `${f.from}→${f.to}`).join(', ')}) vs DESNZ rail factor`,
+      context:
+        `Take the train instead of these short flights: ${short.map((f) => `${f.from}→${f.to}`).join(', ')}. ` +
+        'These routes have rail connections. Only these routes, no others.',
     })
   }
 
@@ -82,6 +91,9 @@ export async function computeLevers(sources: EmissionSource[], flights: FlightRo
       scope: 3,
       savingKg: sum(savings),
       basis: `${premium.length} premium-cabin flight(s): more floor space per seat means a larger share of the aircraft's emissions`,
+      context:
+        `Book economy instead of premium cabins on routes like ${premium.map((f) => `${f.from}→${f.to}`).join(', ')}. ` +
+        'Same trip, same plane; a premium seat takes more space so carries more of the emissions.',
     })
   }
 
@@ -94,6 +106,9 @@ export async function computeLevers(sources: EmissionSource[], flights: FlightRo
       scope: 3,
       savingKg: biggest.co2eKg,
       basis: `largest single flight: ${biggest.from}→${biggest.to} (${Math.round(biggest.distanceKm)} km)`,
+      context:
+        `Avoid one long-haul trip such as ${biggest.from}→${biggest.to} entirely: there is no rail alternative across ` +
+        'an ocean, so the options are a video call, combining trips, or fewer but longer visits.',
     })
   }
 

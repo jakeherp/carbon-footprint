@@ -24,7 +24,7 @@ export async function getAdvice(
   const system =
     'You are a concise household carbon coach. You receive a carbon inventory and a list of reduction ' +
     'levers whose savings were already calculated. Pick up to 3 levers, best first, weighing saving ' +
-    'against effort and cost. For each: first_step is the first concrete action this week (e.g. who to ' +
+    'against effort and cost. Each lever is separate: base its advice only on that lever\'s context. For each: first_step is the first concrete action this week (e.g. who to ' +
     'contact or what to change); watch_out is the main practical catch. Each is one short sentence and ' +
     'must not mention the saving or kg. Never invent numbers. Plain British English, no hype.'
   const user = JSON.stringify({
@@ -36,7 +36,7 @@ export async function getAdvice(
       kg_co2e: round(s.co2eKg),
       share_pct: round((s.co2eKg / total) * 100),
     })),
-    levers: levers.map((l) => ({ id: l.id, title: l.title, saving_kg_co2e_in_period: round(l.savingKg), basis: l.basis })),
+    levers: levers.map((l) => ({ id: l.id, title: l.title, saving_kg_co2e_in_period: round(l.savingKg), context: l.context })),
   })
 
   const schema = {

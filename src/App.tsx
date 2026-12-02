@@ -23,6 +23,11 @@ interface Config {
 }
 const colorOf = (key: string) => COLORS[key] ?? 'var(--text-muted)'
 
+/** Expand abbreviated units for assistive technology. */
+function Unit({ unit }: { unit: string }) {
+  return unit === 'pkm' ? <abbr title="passenger-kilometres">pkm</abbr> : <>{unit}</>
+}
+
 export default function App() {
   const [days, setDays] = useState(365)
   const [gasUnit, setGasUnit] = useState<GasUnit>('m3')
@@ -63,7 +68,7 @@ export default function App() {
   const byScope = (scope: number) => sources?.filter((s) => s.scope === scope).reduce((a, s) => a + s.co2eKg, 0) ?? 0
 
   return (
-    <main>
+    <main aria-busy={loading}>
       <header>
         <div>
           <h1>Household carbon footprint</h1>
@@ -88,17 +93,20 @@ export default function App() {
       </header>
 
       {config?.demo && (
-        <div className="demo-banner">
+        <div className="demo-banner" role="status">
           <strong>Demo mode.</strong> Synthetic meter readings, sample flights and illustrative emission factors.
           Add Octopus and Climatiq keys to <code>.env.local</code> for live data.
         </div>
       )}
       {error && <div className="error" role="alert"><strong>Couldn't calculate:</strong> {error}</div>}
       {loading && !sources && <p className="muted">Fetching meter readings and emission factors…</p>}
+      <p className="sr-only" role="status">
+        {loading ? 'Loading…' : sources ? `Showing the last ${PERIODS.find((p) => p.days === days)?.label}: ${fmtNum(total / 1000, 2)} tonnes CO₂e` : ''}
+      </p>
 
       {sources && (
         <div className={loading ? 'stale' : undefined}>
-          <section className="kpis">
+          <section className="kpis" aria-label="Totals">
             <div className="kpi hero">
               <span className="kpi-label">Total</span>
               <span className="kpi-value">{fmtNum(total / 1000, 2)}<small> tCO₂e</small></span>
@@ -119,28 +127,29 @@ export default function App() {
             )}
           </section>
 
-          <section className="card">
+          <section className="card" aria-label="Monthly emissions">
             <h2>Monthly emissions <small className="muted">kgCO₂e</small></h2>
             <MonthlyChart sources={sources} colorOf={colorOf} />
           </section>
 
-          <section className="card">
+          <section className="card" aria-label="Inventory">
             <h2>Inventory</h2>
             <p className="muted">activity × emission factor = CO₂e. The factor choice has the biggest effect on the result, so its source is shown.</p>
+            <div className="table-scroll" role="region" aria-label="Inventory table" tabIndex={0}>
             <table className="inventory">
               <thead>
                 <tr>
-                  <th>Scope</th><th>Source</th><th className="num">Activity</th>
-                  <th className="num">Factor</th><th className="num">CO₂e</th><th>Factor source</th>
+                  <th scope="col">Scope</th><th scope="col">Source</th><th scope="col" className="num">Activity</th>
+                  <th scope="col" className="num">Factor</th><th scope="col" className="num">CO₂e</th><th scope="col">Factor source</th>
                 </tr>
               </thead>
               <tbody>
                 {sources.map((s) => (
                   <tr key={s.key}>
                     <td>{s.scope}</td>
-                    <td><i className="swatch" style={{ background: colorOf(s.key) }} />{s.label}</td>
-                    <td className="num">{fmtNum(s.totalActivity)} {s.activityUnit}</td>
-                    <td className="num">{s.intensity.toFixed(4)} kg/{s.activityUnit}</td>
+                    <td className="nowrap"><i aria-hidden className="swatch" style={{ background: colorOf(s.key) }} />{s.label}</td>
+                    <td className="num">{fmtNum(s.totalActivity)} <Unit unit={s.activityUnit} /></td>
+                    <td className="num">{s.intensity.toFixed(4)} kg/<Unit unit={s.activityUnit} /></td>
                     <td className="num">{fmtKg(s.co2eKg)}</td>
                     <td className="factor">
                       {s.factors.map((f) => (
@@ -154,6 +163,7 @@ export default function App() {
                 ))}
               </tbody>
             </table>
+      </div>
             <p className="muted note">
               Scope 2 is location-based (average UK grid). The market-based figure for a renewable tariff would be
               lower. Under the GHG Protocol, organisations report both.
