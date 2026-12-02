@@ -6,12 +6,12 @@ import { fmtKg, monthLabel } from '../lib/format'
 export function MonthlyChart({ sources, colorOf }: { sources: EmissionSource[]; colorOf: (key: string) => string }) {
   const [hover, setHover] = useState<number | null>(null)
 
-  const months = [...new Set(sources.flatMap((s) => Object.keys(s.monthlyActivity)))].sort()
+  const months = [...new Set(sources.flatMap((s) => Object.keys(s.monthlyCo2eKg)))].sort()
   // Stack order: Scope 1 at the baseline, then Scope 2, then Scope 3
   const stack = [...sources].sort((a, b) => a.scope - b.scope)
   const rows = months.map((m) => ({
     month: m,
-    parts: stack.map((s) => ({ key: s.key, label: s.label, kg: (s.monthlyActivity[m] ?? 0) * s.intensity })),
+    parts: stack.map((s) => ({ key: s.key, label: s.label, kg: s.monthlyCo2eKg[m] ?? 0 })),
   }))
   const max = Math.max(1, ...rows.map((r) => r.parts.reduce((a, p) => a + p.kg, 0)))
   const step = niceCeil(max / 4)

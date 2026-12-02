@@ -23,11 +23,30 @@ export interface EmissionSource {
   activityUnit: string
   /** Activity amount per month, keyed "YYYY-MM". */
   monthlyActivity: Record<string, number>
+  /** kgCO2e per month, keyed "YYYY-MM". */
+  monthlyCo2eKg: Record<string, number>
   totalActivity: number
   co2eKg: number
-  /** kgCO2e per activity unit (co2eKg / totalActivity). */
+  /** Average kgCO2e per activity unit (co2eKg / totalActivity). */
   intensity: number
-  factor: EmissionFactor
+  /** Factors used. Energy has one; flights use one per route type × haul × cabin. */
+  factors: EmissionFactor[]
 }
 
 export type GasUnit = 'm3' | 'kWh'
+
+/** One flight from Flighty (via flighty-mcp), as returned by /api/flights. */
+export interface Flight {
+  code: string
+  airline: string
+  from: string
+  to: string
+  fromCountry: string
+  toCountry: string
+  /** Local departure date, YYYY-MM-DD. */
+  date: string
+  /** Free text from Flighty's ticket, e.g. "Economy". */
+  cabin: string | null
+  /** Flighty's route distance; null if unknown. */
+  distanceKm: number | null
+}

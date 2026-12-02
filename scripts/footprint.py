@@ -2,7 +2,7 @@
 """
 Tiny household carbon footprint: Octopus Energy meter data x Climatiq emission factors.
 
-Same core method as corporate carbon accounting (GHG Protocol / IFS Zero):
+Same core method as corporate carbon accounting (GHG Protocol):
     activity data (kWh)  x  emission factor (kgCO2e/kWh)  =  emissions (kgCO2e)
     Gas burned in your boiler   -> Scope 1 (direct combustion)
     Grid electricity you import -> Scope 2 (location-based: the average UK grid factor)
@@ -22,7 +22,7 @@ import base64, json, os, sys, urllib.parse, urllib.request
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
-OCTOPUS = "https://api.octopus.energy/v1"
+OCTOPUS = "https://api.oegb-kraken.energy/v1"
 CLIMATIQ = "https://api.climatiq.io/data/v1"
 DATA_VERSION = os.environ.get("CLIMATIQ_DATA_VERSION", "^39")
 

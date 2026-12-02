@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
+import { AdviceCard } from './components/AdviceCard'
+import { FlightsCard } from './components/FlightsCard'
 import { MonthlyChart } from './components/MonthlyChart'
 import { fmtKg, fmtNum } from './lib/format'
-import { calculateFootprint } from './lib/footprint'
-import type { EmissionSource, GasUnit } from './lib/types'
+import { calculateFootprint, type Footprint } from './lib/footprint'
+import { computeLevers, type Lever } from './lib/levers'
+import type { GasUnit } from './lib/types'
 
 const PERIODS = [
   { days: 90, label: '3 months' },
@@ -10,30 +13,52 @@ const PERIODS = [
   { days: 365, label: '12 months' },
 ]
 
-// Colour follows the source, never its position, so adding flights later won't repaint these.
-const COLORS: Record<string, string> = { gas: 'var(--series-1)', electricity: 'var(--series-2)' }
+// Colour follows the source, never its position, so adding sources never repaints existing ones.
+const COLORS: Record<string, string> = { gas: 'var(--series-1)', electricity: 'var(--series-2)', flights: 'var(--series-3)' }
+
+interface Config {
+  demo: boolean
+  ollamaModel: string
+  flightsEnabled: boolean
+}
 const colorOf = (key: string) => COLORS[key] ?? 'var(--text-muted)'
 
 export default function App() {
   const [days, setDays] = useState(365)
   const [gasUnit, setGasUnit] = useState<GasUnit>('m3')
-  const [sources, setSources] = useState<EmissionSource[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [config, setConfig] = useState<Config | null>(null)
+  // Each result remembers which request produced it, so "loading" is derived rather than stored
+  const [result, setResult] = useState<{ key: string; footprint?: Footprint; levers?: Lever[]; error?: string } | null>(null)
+  const requestKey = `${days}|${gasUnit}`
 
   useEffect(() => {
+    fetch('/api/config')
+      .then((r) => r.json() as Promise<Config>)
+      .then(setConfig)
+      .catch(() => setConfig({ demo: false, ollamaModel: 'qwen3.5:4b', flightsEnabled: false }))
+  }, [])
+
+  useEffect(() => {
+    if (!config) return
     let current = true // ignore responses from a superseded request (fast period switching)
-    setLoading(true)
-    setError(null)
-    calculateFootprint(days, gasUnit)
-      .then((s) => current && setSources(s))
-      .catch((e: unknown) => current && setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => current && setLoading(false))
+    const key = `${days}|${gasUnit}`
+    calculateFootprint(days, gasUnit, config.flightsEnabled)
+      .then(async (footprint) => {
+        const levers = await computeLevers(footprint.sources, footprint.flights?.rows ?? [])
+        if (current) setResult({ key, footprint, levers })
+      })
+      .catch((e: unknown) => current && setResult({ key, error: e instanceof Error ? e.message : String(e) }))
     return () => {
       current = false
     }
-  }, [days, gasUnit])
+  }, [days, gasUnit, config])
 
+  const loading = !!config && result?.key !== requestKey
+  const error = result?.key === requestKey ? (result.error ?? null) : null
+  // Keep showing the previous figures (dimmed) while a new period loads
+  const footprint = result?.footprint ?? null
+  const levers = result?.levers ?? []
+  const sources = footprint?.sources
   const total = sources?.reduce((a, s) => a + s.co2eKg, 0) ?? 0
   const byScope = (scope: number) => sources?.filter((s) => s.scope === scope).reduce((a, s) => a + s.co2eKg, 0) ?? 0
 
@@ -62,6 +87,12 @@ export default function App() {
         </div>
       </header>
 
+      {config?.demo && (
+        <div className="demo-banner">
+          <strong>Demo mode.</strong> Synthetic meter readings, sample flights and illustrative emission factors.
+          Add Octopus and Climatiq keys to <code>.env.local</code> for live data.
+        </div>
+      )}
       {error && <div className="error" role="alert"><strong>Couldn't calculate:</strong> {error}</div>}
       {loading && !sources && <p className="muted">Fetching meter readings and emission factors…</p>}
 
@@ -80,6 +111,12 @@ export default function App() {
               <span className="kpi-label">Scope 2 · purchased electricity</span>
               <span className="kpi-value">{fmtKg(byScope(2))}</span>
             </div>
+            {config?.flightsEnabled && (
+              <div className="kpi">
+                <span className="kpi-label">Scope 3 · flights</span>
+                <span className="kpi-value">{footprint?.flightsError ? '–' : fmtKg(byScope(3))}</span>
+              </div>
+            )}
           </section>
 
           <section className="card">
@@ -106,8 +143,12 @@ export default function App() {
                     <td className="num">{s.intensity.toFixed(4)} kg/{s.activityUnit}</td>
                     <td className="num">{fmtKg(s.co2eKg)}</td>
                     <td className="factor">
-                      {s.factor.source} {s.factor.year} · {s.factor.region} · {s.factor.source_lca_activity.replace(/_/g, ' ')}
-                      <code>{s.factor.activity_id}</code>
+                      {s.factors.map((f) => (
+                        <div key={f.id}>
+                          {f.source} {f.year} · {f.region} · {f.source_lca_activity.replace(/_/g, ' ')}
+                          <code>{f.activity_id}</code>
+                        </div>
+                      ))}
                     </td>
                   </tr>
                 ))}
@@ -118,6 +159,12 @@ export default function App() {
               lower. Under the GHG Protocol, organisations report both.
             </p>
           </section>
+
+          {config?.flightsEnabled && (
+            <FlightsCard result={footprint?.flights ?? null} error={footprint?.flightsError ?? null} color={colorOf('flights')} />
+          )}
+
+          {config && <AdviceCard sources={sources} levers={levers} model={config.ollamaModel} days={days} />}
         </div>
       )}
     </main>
