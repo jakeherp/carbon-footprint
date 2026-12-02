@@ -72,31 +72,17 @@ flights.ts   → /api/flights     ── route ──► flighty.ts ── MCP/s
 | [`server/demo.ts`](server/demo.ts) | Demo-mode responses |
 | [`scripts/footprint.py`](scripts/footprint.py) | The original single-file CLI version (energy only) |
 
-## Decisions worth discussing
+## Design notes
 
-**Factor selection is the real work.** Climatiq publishes several factors under the same `activity_id`
-for one activity and year. For UK gas there's `fuel_combustion` (Scope 1, ≈0.18 kg/kWh) and `well_to_tank`
-(Scope 3.3, ≈0.03 kg/kWh). The first version picked by activity and year alone and undercounted about 6×.
-The app now filters on each factor's GHG `scopes`. For travel, where the well-to-tank twin *also* lists
-scope 3.6, it pins the lifecycle stage too. The chosen factor's source, year and ID are shown next to
-every line so the result can be audited.
+**Factor selection.** Climatiq publishes several factors under the same `activity_id` for one activity
+and year, for example `fuel_combustion` (Scope 1) and `well_to_tank` (Scope 3.3) for natural gas. Factors
+are therefore selected by GHG `scopes` and, for travel, by lifecycle stage as well. Each inventory line
+shows the factor's source, year and ID so the result can be audited.
 
-**Deterministic pipeline, LLM for language.** No model decides which tools to call or produces numbers.
-The app calls the MCP tools in a fixed order and computes every saving in code. The local 4B model only
-ranks the pre-computed options and writes a first step and a main catch for each. Each option also
-carries plain-language `context` written in code (for example "there is no rail alternative across an
-ocean"), because the model otherwise mixed options up and suggested a train from London to New York. Its output is
-constrained by a JSON schema (lever ids are an `enum`), then validated, and echoes of the title are dropped.
-In testing, the 4B model followed field names (`first_step`, `watch_out`) better than prose instructions,
-which it tended to answer by restating the saving.
-
-**Free-tier constraints shaped the design.** Climatiq's Travel endpoints are premium-only, so flights
-use the basic estimate endpoint with the app's own DESNZ classification: UK domestic / to-from UK short
-or long haul (3,700 km) / outside UK, × cabin. Energy uses one estimate call per source for the whole
-period and splits it by month locally.
-
-**Location-based Scope 2 only.** The grid-average factor is used. A renewable tariff's market-based
-figure would be lower. The GHG Protocol asks organisations to report both.
+**Role of the LLM.** Every number is computed in code; the app calls the MCP tools in a fixed order rather
+than letting a model choose them. The local model only ranks the pre-computed reduction options and
+writes a first step and a main caveat for each. Each option carries plain-language context written in
+code, the response is constrained by a JSON schema (option ids are an `enum`) and then validated.
 
 ## Accessibility
 
@@ -120,6 +106,11 @@ explicitly in [`e2e/accessibility.spec.ts`](e2e/accessibility.spec.ts).
 
 ## Limitations
 
+- **Scope 2 is location-based only** (average UK grid factor). A renewable tariff's market-based figure
+  would be lower; the GHG Protocol asks organisations to report both.
+- **Flights use the basic estimate endpoint**, because Climatiq's Travel endpoints are premium-only. The
+  app classifies flights itself: UK domestic, to/from the UK (short or long haul at 3,700 km) or outside
+  the UK, by cabin.
 - **Gas units:** m³ → kWh uses Ofgem's standard calorific value. SMETS1 meters report kWh directly
   (there's a toggle for this).
 - **flighty-mcp:**
