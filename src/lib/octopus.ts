@@ -1,4 +1,4 @@
-// Activity data from the Octopus Energy API (via the Vite proxy, which adds auth).
+// Activity data from the Octopus Energy API (via the /api/octopus server route, which adds auth).
 
 const BASE = '/api/octopus'
 

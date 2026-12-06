@@ -1,10 +1,10 @@
 // Demo mode: when no API keys are configured (or DEMO=1), answer the Octopus, Climatiq and flights
-// routes from synthetic data so the app runs straight after `git clone && npm install && npm run dev`.
+// routes from synthetic data so the app runs straight after `git clone && pnpm install && pnpm dev`.
 //
-// It intercepts at the HTTP layer, so the client code is the same in demo and live mode. The factor
+// The /api server routes call demoResponse() before forwarding upstream, so the client code is the same in
+// demo and live mode. The factor
 // values below are ILLUSTRATIVE (rounded, in the range of the UK government 2026 conversion factors),
 // and every demo factor is labelled "demo" in its source so it can't be mistaken for live data.
-import type { Connect } from 'vite'
 import type { Flight } from '../src/lib/types.ts'
 
 const SOURCE = 'BEIS (demo values)'
@@ -69,73 +69,62 @@ const DEMO_FLIGHTS: Omit<Flight, 'date'>[] = [
 // Spread through the past year: ~11, 10, 7, 7, 4, 4 months ago
 const FLIGHT_MONTHS_AGO = [11, 10.9, 7, 6.9, 4, 3.8]
 
-export function isDemo(env: Record<string, string>) {
+export function isDemo(env: Record<string, string | undefined>) {
   return env.DEMO === '1' || !env.OCTOPUS_API_KEY || !env.OCTOPUS_ACCOUNT || !env.CLIMATIQ_API_KEY
 }
 
-export function demoMiddleware(): Connect.NextHandleFunction {
-  return (req, res, next) => {
-    const url = new URL(req.url ?? '', 'http://localhost')
-    const p = url.pathname
-    const json = (body: unknown) => {
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify(body))
-    }
+const json = (body: unknown, status = 200) => Response.json(body, { status })
 
-    // ---- Octopus ----
-    if (p === '/api/octopus/account/') {
-      return json({
-        properties: [{
-          moved_out_at: null,
-          electricity_meter_points: [{ mpan: 'DEMO-MPAN', is_export: false, meters: [{ serial_number: 'DEMO-E' }] }],
-          gas_meter_points: [{ mprn: 'DEMO-MPRN', meters: [{ serial_number: 'DEMO-G' }] }],
-        }],
-      })
-    }
-    const meter = p.match(/^\/api\/octopus\/(electricity|gas)-meter-points\/.+\/consumption\/$/)
-    if (meter) {
-      const kind = meter[1] as 'electricity' | 'gas'
-      const from = new Date(url.searchParams.get('period_from') ?? Date.now() - 365 * 86_400_000)
-      const results = []
-      for (let t = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()); t < Date.now(); t += 86_400_000) {
-        const day = new Date(t)
-        results.push({ interval_start: day.toISOString(), consumption: Number(dailyUsage(kind, day).toFixed(3)) })
-      }
-      return json({ next: null, results })
-    }
+/** The synthetic answer for a demo-mode request, or null if this route isn't simulated. */
+export async function demoResponse(request: Request): Promise<Response | null> {
+  const url = new URL(request.url)
+  const p = url.pathname.replace(/\/$/, '')
 
-    // ---- Climatiq ----
-    if (p === '/api/climatiq/data/v1/data-versions') return json({ latest_major: 39 })
-    if (p === '/api/climatiq/data/v1/search') {
-      const id = url.searchParams.get('activity_id')
-      return json({ results: FACTORS.filter((f) => f.activity_id === id).map(toSearchResult) })
-    }
-    if (p === '/api/climatiq/data/v1/estimate' && req.method === 'POST') {
-      let raw = ''
-      req.on('data', (c: Buffer) => (raw += c))
-      req.on('end', () => {
-        const body = JSON.parse(raw) as { emission_factor: { id: string }; parameters: Record<string, number> }
-        const f = FACTORS.find((x) => `demo-${x.activity_id}` === body.emission_factor.id)
-        if (!f) {
-          res.statusCode = 400
-          return json({ error: 'unknown demo factor' })
-        }
-        const amount = f.unit_type === 'Energy' ? body.parameters.energy : body.parameters.distance * (body.parameters.passengers ?? 1)
-        json({ co2e: amount * f.kgPerUnit, co2e_unit: 'kg', emission_factor: toSearchResult(f) })
-      })
-      return
-    }
-
-    // ---- Flights (normally flighty-mcp) ----
-    if (p === '/api/flights') {
-      const since = url.searchParams.get('since') ?? ''
-      const flights = DEMO_FLIGHTS.map((f, i) => ({
-        ...f,
-        date: new Date(Date.now() - FLIGHT_MONTHS_AGO[i] * 30.4 * 86_400_000).toISOString().slice(0, 10),
-      })).filter((f) => f.date >= since)
-      return json({ flights })
-    }
-
-    next()
+  // ---- Octopus ----
+  if (p === '/api/octopus/account') {
+    return json({
+      properties: [{
+        moved_out_at: null,
+        electricity_meter_points: [{ mpan: 'DEMO-MPAN', is_export: false, meters: [{ serial_number: 'DEMO-E' }] }],
+        gas_meter_points: [{ mprn: 'DEMO-MPRN', meters: [{ serial_number: 'DEMO-G' }] }],
+      }],
+    })
   }
+  const meter = p.match(/^\/api\/octopus\/(electricity|gas)-meter-points\/.+\/consumption$/)
+  if (meter) {
+    const kind = meter[1] as 'electricity' | 'gas'
+    const from = new Date(url.searchParams.get('period_from') ?? Date.now() - 365 * 86_400_000)
+    const results = []
+    for (let t = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()); t < Date.now(); t += 86_400_000) {
+      const day = new Date(t)
+      results.push({ interval_start: day.toISOString(), consumption: Number(dailyUsage(kind, day).toFixed(3)) })
+    }
+    return json({ next: null, results })
+  }
+
+  // ---- Climatiq ----
+  if (p === '/api/climatiq/data/v1/data-versions') return json({ latest_major: 39 })
+  if (p === '/api/climatiq/data/v1/search') {
+    const id = url.searchParams.get('activity_id')
+    return json({ results: FACTORS.filter((f) => f.activity_id === id).map(toSearchResult) })
+  }
+  if (p === '/api/climatiq/data/v1/estimate' && request.method === 'POST') {
+    const body = (await request.json()) as { emission_factor: { id: string }; parameters: Record<string, number> }
+    const f = FACTORS.find((x) => `demo-${x.activity_id}` === body.emission_factor.id)
+    if (!f) return json({ error: 'unknown demo factor' }, 400)
+    const amount = f.unit_type === 'Energy' ? body.parameters.energy : body.parameters.distance * (body.parameters.passengers ?? 1)
+    return json({ co2e: amount * f.kgPerUnit, co2e_unit: 'kg', emission_factor: toSearchResult(f) })
+  }
+
+  // ---- Flights (normally flighty-mcp) ----
+  if (p === '/api/flights') {
+    const since = url.searchParams.get('since') ?? ''
+    const flights = DEMO_FLIGHTS.map((f, i) => ({
+      ...f,
+      date: new Date(Date.now() - FLIGHT_MONTHS_AGO[i] * 30.4 * 86_400_000).toISOString().slice(0, 10),
+    })).filter((f) => f.date >= since)
+    return json({ flights })
+  }
+
+  return null
 }

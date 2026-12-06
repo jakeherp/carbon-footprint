@@ -1,11 +1,14 @@
+import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { AdviceCard } from './components/AdviceCard'
-import { FlightsCard } from './components/FlightsCard'
-import { MonthlyChart } from './components/MonthlyChart'
-import { fmtKg, fmtNum } from './lib/format'
-import { calculateFootprint, type Footprint } from './lib/footprint'
-import { computeLevers, type Lever } from './lib/levers'
-import type { GasUnit } from './lib/types'
+import { AdviceCard } from '../components/AdviceCard'
+import { FlightsCard } from '../components/FlightsCard'
+import { MonthlyChart } from '../components/MonthlyChart'
+import { fmtKg, fmtNum } from '../lib/format'
+import { calculateFootprint, type Footprint } from '../lib/footprint'
+import { computeLevers, type Lever } from '../lib/levers'
+import type { GasUnit } from '../lib/types'
+
+export const Route = createFileRoute('/')({ component: Dashboard })
 
 const PERIODS = [
   { days: 90, label: '3 months' },
@@ -28,7 +31,7 @@ function Unit({ unit }: { unit: string }) {
   return unit === 'pkm' ? <abbr title="passenger-kilometres">pkm</abbr> : <>{unit}</>
 }
 
-export default function App() {
+function Dashboard() {
   const [days, setDays] = useState(365)
   const [gasUnit, setGasUnit] = useState<GasUnit>('m3')
   const [config, setConfig] = useState<Config | null>(null)

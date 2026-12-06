@@ -27,7 +27,7 @@ pnpm install
 pnpm dev
 ```
 
-Without API keys the dev server answers every data request from built-in synthetic data: a year of
+Without API keys the server answers every data request from built-in synthetic data: a year of
 plausible meter readings, six sample flights, and **illustrative** factor values labelled "demo" in the UI.
 The client code is identical in demo and live mode. Only the HTTP layer is swapped.
 
@@ -45,19 +45,30 @@ Copy `.env.example` to `.env.local` and fill in:
 | `FLIGHTY_MCP_DIR` *(optional, macOS)* | A clone of [flighty-mcp](https://github.com/LukasHaas/flighty-mcp). Needs `uv`, and Full Disk Access for the process running `pnpm dev`, because macOS protects other apps' data |
 | `OLLAMA_URL`, `OLLAMA_MODEL` *(optional)* | Any Ollama host. Developed against `qwen3.5:4b` on a Jetson Orin Nano |
 
-Keys have no `VITE_` prefix: they are never bundled into the browser. The Vite dev server attaches them
-to proxied requests.
+Keys have no `VITE_` prefix: they are never bundled into the browser. Only the server routes read them
+and attach them to upstream requests.
+
+To run a production build (served on `localhost:3000`, reading `.env.local` the same way):
+
+```bash
+pnpm build
+pnpm start
+```
 
 ## How it fits together
 
+Built with [TanStack Start](https://tanstack.com/start): file-based routes in `src/routes`, with
+server routes under `src/routes/api` acting as a thin backend. The browser only calls same-origin
+`/api/*`.
+
 ```
-Browser (src/)                                 Vite dev server (vite.config.ts, server/)
-──────────────                                 ─────────────────────────────────────────
-octopus.ts   → /api/octopus/*   ── proxy + Basic auth ──►  api.octopus.energy
-climatiq.ts  → /api/climatiq/*  ── proxy + Bearer key ──►  api.climatiq.io
-advisor.ts   → /api/ollama/*    ── proxy ───────────────►  Ollama (local LLM)
-flights.ts   → /api/flights     ── route ──► flighty.ts ── MCP/stdio ──► flighty-mcp ──► Flighty DB
-                                  (demo.ts answers all of the above when no keys are set)
+Browser (src/lib)                       Server routes (src/routes/api, server/)
+─────────────────                       ───────────────────────────────────────
+octopus.ts   → /api/octopus/*   ── forward + Basic auth ──►  api.octopus.energy
+climatiq.ts  → /api/climatiq/*  ── forward + Bearer key ──►  api.climatiq.io
+advisor.ts   → /api/ollama/*    ── forward ───────────────►  Ollama (local LLM)
+flights.ts   → /api/flights     ── flighty.ts ── MCP/stdio ──► flighty-mcp ──► Flighty DB
+                                  (demo.ts answers all but Ollama when no keys are set)
 ```
 
 | File | Responsibility |
@@ -68,6 +79,7 @@ flights.ts   → /api/flights     ── route ──► flighty.ts ── MCP/s
 | [`src/lib/flights.ts`](src/lib/flights.ts) | DESNZ flight classification and per-flight CO₂e |
 | [`src/lib/levers.ts`](src/lib/levers.ts) | Reduction options, with savings computed in code and assumptions stated |
 | [`src/lib/advisor.ts`](src/lib/advisor.ts) | Local LLM call, constrained by a JSON schema and validated |
+| [`src/routes/api/`](src/routes/api) | Server routes: forward to Octopus, Climatiq and Ollama with credentials; config; flights |
 | [`server/flighty.ts`](server/flighty.ts) | MCP client for flighty-mcp (read-only tools only); parses its text output |
 | [`server/demo.ts`](server/demo.ts) | Demo-mode responses |
 | [`scripts/footprint.py`](scripts/footprint.py) | The original single-file CLI version (energy only) |
@@ -120,8 +132,8 @@ explicitly in [`e2e/accessibility.spec.ts`](e2e/accessibility.spec.ts).
     that instance flew the same route.
 - **Reduction savings:** these are estimates based on stated assumptions (10% of heating per °C, heat
   pump SCOP 3.0, boiler efficiency 0.9). Some options overlap, so their savings can't be added together.
-- **Dev server only:** the proxies and MCP route live in the Vite dev server. A deployed version would
-  move them into a small backend.
+- **Local use:** `pnpm start` binds to `localhost` only. The server routes use your API keys and have no
+  authentication of their own, so don't expose them on a network as they are.
 
 ## Development
 
