@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ReadingsRouteImport } from './routes/readings'
 import { Route as ApiConfigRouteImport } from './routes/api/config'
 import { Route as ApiFlightsRouteImport } from './routes/api/flights'
 import { Route as ApiClimatiqSplatRouteImport } from './routes/api/climatiq.$'
@@ -19,6 +20,11 @@ import { Route as ApiOllamaSplatRouteImport } from './routes/api/ollama.$'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReadingsRoute = ReadingsRouteImport.update({
+  id: '/readings',
+  path: '/readings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiConfigRoute = ApiConfigRouteImport.update({
@@ -49,6 +55,7 @@ const ApiOllamaSplatRoute = ApiOllamaSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/readings': typeof ReadingsRoute
   '/api/config': typeof ApiConfigRoute
   '/api/flights': typeof ApiFlightsRoute
   '/api/climatiq/$': typeof ApiClimatiqSplatRoute
@@ -57,6 +64,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/readings': typeof ReadingsRoute
   '/api/config': typeof ApiConfigRoute
   '/api/flights': typeof ApiFlightsRoute
   '/api/climatiq/$': typeof ApiClimatiqSplatRoute
@@ -66,6 +74,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/readings': typeof ReadingsRoute
   '/api/config': typeof ApiConfigRoute
   '/api/flights': typeof ApiFlightsRoute
   '/api/climatiq/$': typeof ApiClimatiqSplatRoute
@@ -76,6 +85,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/readings'
     | '/api/config'
     | '/api/flights'
     | '/api/climatiq/$'
@@ -84,6 +94,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/readings'
     | '/api/config'
     | '/api/flights'
     | '/api/climatiq/$'
@@ -92,6 +103,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/readings'
     | '/api/config'
     | '/api/flights'
     | '/api/climatiq/$'
@@ -101,6 +113,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ReadingsRoute: typeof ReadingsRoute
   ApiConfigRoute: typeof ApiConfigRoute
   ApiFlightsRoute: typeof ApiFlightsRoute
   ApiClimatiqSplatRoute: typeof ApiClimatiqSplatRoute
@@ -115,6 +128,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/readings': {
+      id: '/readings'
+      path: '/readings'
+      fullPath: '/readings'
+      preLoaderRoute: typeof ReadingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/config': {
@@ -157,6 +177,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ReadingsRoute: ReadingsRoute,
   ApiConfigRoute: ApiConfigRoute,
   ApiFlightsRoute: ApiFlightsRoute,
   ApiClimatiqSplatRoute: ApiClimatiqSplatRoute,

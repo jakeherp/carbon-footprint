@@ -58,6 +58,33 @@ function dailyUsage(kind: 'electricity' | 'gas', day: Date) {
   return kind === 'gas' ? (0.35 + 3.2 * winter) * wobble : (7 + 4 * winter) * wobble // m³ / kWh
 }
 
+const DAY = 86_400_000
+const HALF_HOUR = 1_800_000
+
+/** Deterministic pseudo-random number in [0, 1) for a timestamp, so reloads show the same data. */
+const noise = (t: number) => {
+  const x = Math.sin(t / HALF_HOUR) * 10_000
+  return x - Math.floor(x)
+}
+
+/** Share of the day's use in each of the 48 half-hours: overnight baseload, morning and evening peaks. */
+function profile(weights: (hour: number) => number) {
+  const raw = Array.from({ length: 48 }, (_, i) => weights(i / 2))
+  const sum = raw.reduce((a, b) => a + b, 0)
+  return raw.map((w) => w / sum)
+}
+const bump = (h: number, centre: number, width: number) => Math.exp(-(((h - centre) / width) ** 2))
+const PROFILE = {
+  electricity: profile((h) => 0.35 + 0.8 * bump(h, 7.5, 1.2) + 0.5 * bump(h, 13, 2) + 1.6 * bump(h, 18.5, 1.8)),
+  gas: profile((h) => 0.05 + 2.2 * bump(h, 7, 1.3) + 1.8 * bump(h, 19, 2)), // heating schedule
+}
+
+/** Smart meters miss readings now and then: drop a few hours on two days of each month. */
+const isMissing = (t: number) => {
+  const d = new Date(t)
+  return (d.getUTCDate() === 9 && d.getUTCHours() >= 2 && d.getUTCHours() < 5) || (d.getUTCDate() === 23 && d.getUTCHours() === 14)
+}
+
 const DEMO_FLIGHTS: Omit<Flight, 'date'>[] = [
   { code: 'BA1432', airline: 'British Airways', from: 'LHR', to: 'EDI', fromCountry: 'United Kingdom', toCountry: 'United Kingdom', cabin: 'Economy', distanceKm: 534 },
   { code: 'BA1437', airline: 'British Airways', from: 'EDI', to: 'LHR', fromCountry: 'United Kingdom', toCountry: 'United Kingdom', cabin: 'Economy', distanceKm: 534 },
@@ -95,9 +122,19 @@ export async function demoResponse(request: Request): Promise<Response | null> {
     const kind = meter[1] as 'electricity' | 'gas'
     const from = new Date(url.searchParams.get('period_from') ?? Date.now() - 365 * 86_400_000)
     const results = []
-    for (let t = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()); t < Date.now(); t += 86_400_000) {
-      const day = new Date(t)
-      results.push({ interval_start: day.toISOString(), consumption: Number(dailyUsage(kind, day).toFixed(3)) })
+    if (url.searchParams.get('group_by') === 'day') {
+      for (let t = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()); t < Date.now(); t += DAY) {
+        const day = new Date(t)
+        results.push({ interval_start: day.toISOString(), consumption: Number(dailyUsage(kind, day).toFixed(3)) })
+      }
+    } else {
+      // Half-hourly: the same daily totals, spread over a typical daily profile
+      for (let t = Math.ceil(from.getTime() / HALF_HOUR) * HALF_HOUR; t + HALF_HOUR <= Date.now(); t += HALF_HOUR) {
+        if (isMissing(t)) continue
+        const slot = new Date(t).getUTCHours() * 2 + (new Date(t).getUTCMinutes() >= 30 ? 1 : 0)
+        const kwh = dailyUsage(kind, new Date(Math.floor(t / DAY) * DAY)) * PROFILE[kind][slot] * (0.8 + 0.4 * noise(t))
+        results.push({ interval_start: new Date(t).toISOString(), consumption: Number(kwh.toFixed(3)) })
+      }
     }
     return json({ next: null, results })
   }

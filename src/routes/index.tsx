@@ -1,11 +1,11 @@
+import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { AdviceCard } from '../components/AdviceCard'
 import { FlightsCard } from '../components/FlightsCard'
 import { MonthlyChart } from '../components/MonthlyChart'
 import { fmtKg, fmtNum } from '../lib/format'
-import { calculateFootprint, type Footprint } from '../lib/footprint'
-import { computeLevers, type Lever } from '../lib/levers'
+import { configQuery, footprintQuery } from '../lib/queries'
 import type { GasUnit } from '../lib/types'
 
 export const Route = createFileRoute('/')({ component: Dashboard })
@@ -19,11 +19,6 @@ const PERIODS = [
 // Colour follows the source, never its position, so adding sources never repaints existing ones.
 const COLORS: Record<string, string> = { gas: 'var(--series-1)', electricity: 'var(--series-2)', flights: 'var(--series-3)' }
 
-interface Config {
-  demo: boolean
-  ollamaModel: string
-  flightsEnabled: boolean
-}
 const colorOf = (key: string) => COLORS[key] ?? 'var(--text-muted)'
 
 /** Expand abbreviated units for assistive technology. */
@@ -34,44 +29,21 @@ function Unit({ unit }: { unit: string }) {
 function Dashboard() {
   const [days, setDays] = useState(365)
   const [gasUnit, setGasUnit] = useState<GasUnit>('m3')
-  const [config, setConfig] = useState<Config | null>(null)
-  // Each result remembers which request produced it, so "loading" is derived rather than stored
-  const [result, setResult] = useState<{ key: string; footprint?: Footprint; levers?: Lever[]; error?: string } | null>(null)
-  const requestKey = `${days}|${gasUnit}`
+  const { data: config } = useQuery(configQuery)
+  const query = useQuery({ ...footprintQuery(days, gasUnit, config?.flightsEnabled ?? false), enabled: !!config })
 
-  useEffect(() => {
-    fetch('/api/config')
-      .then((r) => r.json() as Promise<Config>)
-      .then(setConfig)
-      .catch(() => setConfig({ demo: false, ollamaModel: 'qwen3.5:4b', flightsEnabled: false }))
-  }, [])
-
-  useEffect(() => {
-    if (!config) return
-    let current = true // ignore responses from a superseded request (fast period switching)
-    const key = `${days}|${gasUnit}`
-    calculateFootprint(days, gasUnit, config.flightsEnabled)
-      .then(async (footprint) => {
-        const levers = await computeLevers(footprint.sources, footprint.flights?.rows ?? [])
-        if (current) setResult({ key, footprint, levers })
-      })
-      .catch((e: unknown) => current && setResult({ key, error: e instanceof Error ? e.message : String(e) }))
-    return () => {
-      current = false
-    }
-  }, [days, gasUnit, config])
-
-  const loading = !!config && result?.key !== requestKey
-  const error = result?.key === requestKey ? (result.error ?? null) : null
-  // Keep showing the previous figures (dimmed) while a new period loads
-  const footprint = result?.footprint ?? null
-  const levers = result?.levers ?? []
+  // Before the config arrives the query is disabled but still pending, so count that as loading too
+  const loading = !config || query.isFetching
+  const error = query.error ? query.error.message : null
+  // isPlaceholderData: the previous period's figures, shown dimmed while the new one loads
+  const footprint = query.data?.footprint ?? null
+  const levers = query.data?.levers ?? []
   const sources = footprint?.sources
   const total = sources?.reduce((a, s) => a + s.co2eKg, 0) ?? 0
   const byScope = (scope: number) => sources?.filter((s) => s.scope === scope).reduce((a, s) => a + s.co2eKg, 0) ?? 0
 
   return (
-    <main aria-busy={loading}>
+    <main id="main" tabIndex={-1} aria-busy={loading}>
       <header>
         <div>
           <h1>Household carbon footprint</h1>

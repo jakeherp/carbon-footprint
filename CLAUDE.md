@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Household carbon footprint as a GHG Protocol inventory: Octopus Energy meter data (gas = Scope 1,
 electricity = Scope 2) and Flighty flights (Scope 3) × UK government (DESNZ) factors from Climatiq, plus
-reduction advice from a local LLM via Ollama. TanStack Start (React, TypeScript, Vite), pnpm, Node 24.
+reduction advice from a local LLM via Ollama, and a page of every half-hourly meter reading. TanStack Start (React, TypeScript, Vite), pnpm, Node 24.
 
 ## Commands
 
@@ -18,7 +18,7 @@ pnpm test                    # Vitest unit tests (src/**/*.test.ts, server/**/*.
 pnpm exec vitest run src/lib/flights.test.ts -t cabinOf          # single unit test
 pnpm test:e2e                # Playwright e2e + accessibility (starts its own demo server on :4173)
 pnpm exec playwright test --project=e2e e2e/flights.spec.ts -g "DESNZ"   # single e2e test
-pnpm screenshot              # regenerate docs/screenshot.png (needs a reachable Ollama)
+pnpm screenshot              # regenerate docs/screenshot.png and docs/readings.png (needs a reachable Ollama)
 pnpm exec playwright install chromium   # once, before the first e2e run
 ```
 
@@ -38,6 +38,14 @@ pnpm exec playwright install chromium   # once, before the first e2e run
   from the client bundle.
 - In demo mode (keys missing or `DEMO=1`) every route except Ollama answers from `demoResponse()` in
   `server/demo.ts` and never forwards. Client code is identical in both modes.
+
+**Client data** goes through TanStack Query only (`src/lib/queries.ts`); never fetch in a `useEffect`.
+`src/lib/*` stays plain async functions; query options add keys, caching and retries. The footprint
+query has `retry: false` because a retry repeats every Climatiq call (free-tier quota). Advice is a
+`useMutation`. The `QueryClient` lives in the router context (`src/router.tsx`).
+
+**Pages:** `/` is the footprint dashboard (`routes/index.tsx`); `/readings` lists every half-hourly
+reading (`routes/readings.tsx`, `lib/readings.ts`, `components/ReadingsTable.tsx`).
 
 **Calculation pipeline** (`src/lib/footprint.ts` orchestrates; flights and energy run in parallel, and a
 flights failure becomes `flightsError` instead of failing the page):
@@ -75,7 +83,19 @@ flights failure becomes `flightsError` instead of failing the page):
   `server/demo.ts`, or demo mode and the e2e suite break. Demo factors use the source
   `BEIS (demo values)`: it must contain `BEIS` to pass the `GOV_SOURCES` filter, and the "demo" label
   keeps it from passing for live data.
-- **Dev requests run twice** because of React StrictMode, which matters for the Climatiq free quota.
+- **Readings page state is in the URL** (`validateSearch`, defaults stripped by `stripSearchParams`).
+  In-page updates use `navigate({ replace: true, resetScroll: false })`: without `resetScroll: false`
+  the router's scroll restoration undoes the table's jump back to the top after a re-sort.
+- **TanStack Table is v9** (`useTable`, `tableFeatures`, `table.FlexRender`), not v8. Register each
+  feature and row model in `tableFeatures` at module scope; sort/filter functions are feature slots.
+  The bundled guides are in `node_modules/@tanstack/react-table/skills` and `@tanstack/table-core/skills`.
+- **Virtualisation uses spacer rows** (top and bottom `<tr aria-hidden>`) rather than absolutely
+  positioned rows, so the `<table>` keeps native semantics and column widths. Rows have a fixed height
+  (`ROW_HEIGHT`); keep cells on one line.
+- **Scroll containers need `position: relative`.** Otherwise absolutely positioned `.sr-only` text
+  inside cells escapes the container and widens the page (it broke the 320 px reflow test).
+- **Half-hourly keys are epoch milliseconds**, because Octopus mixes `Z` and `+01:00` offsets. Times are
+  shown and filtered in `Europe/London`, whatever the machine's time zone.
 - **Vite allows one dev server per project**, so Playwright's server uses `--bypass-lock`.
 - **TypeScript:** three projects (`tsconfig.app.json` for `src/` and `server/`, `tsconfig.node.json`
   for the Vite and Vitest configs, `tsconfig.e2e.json` with DOM types). `server/` and the node and e2e
@@ -90,7 +110,10 @@ flights failure becomes `flightsError` instead of failing the page):
 - Demo data is relative to today's date, so assert relationships (totals equal the sum of scopes,
   business > 2× economy) rather than exact figures.
 - Locate elements by role and accessible name. Sections are named regions (`Totals`, `Inventory`,
-  `Flights`, `Reduction options`, `Monthly emissions`). The chart tooltip is `aria-hidden`, so use
+  `Flights`, `Reduction options`, `Monthly emissions`; on `/readings`: `Period summary`, `All readings`,
+  `Half-hourly readings table`). Names match as substrings, so use `exact: true` for `Inventory`.
+- Demo half-hourly data has deterministic gaps (the 9th and 23rd of each month) so missing-interval
+  handling is visible. The chart tooltip is `aria-hidden`, so use
   `getByTestId('chart-tooltip')`; month columns are `month-YYYY-MM`.
 
 ## Accessibility (WCAG 2.2 AA, enforced)
@@ -105,3 +128,4 @@ keyboard, focus, live-region and reduced-motion checks. New UI must pass it.
   `--accent-strong` is for white-on-blue buttons. Series colours (`--series-1..3`) were validated for
   colour vision deficiency, so don't add or reorder series colours without revalidating.
 - Wide tables go inside a focusable `.table-scroll` region rather than making the page scroll sideways.
+- Every page has one `<main id="main" tabIndex={-1}>` (target of the skip link in `__root.tsx`) and one h1.

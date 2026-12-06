@@ -19,3 +19,15 @@ export async function openDashboard(page: Page, sources = 3) {
   await expect(page.getByRole('region', { name: 'Inventory' }).getByRole('row')).toHaveCount(sources + 1)
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false')
 }
+
+export const readingsTable = (page: Page) => page.getByRole('region', { name: 'Half-hourly readings table' })
+
+/** Loads the half-hourly readings page (optionally with search params) and waits for the table. */
+export async function openReadings(page: Page, search = '') {
+  await page.goto(`/readings${search}`)
+  await expect(readingsTable(page).getByRole('row').nth(1)).toBeVisible()
+  await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false')
+}
+
+/** "17,424" → 17424 */
+export const toInt = (text: string) => Number(text.replace(/[^\d]/g, ''))

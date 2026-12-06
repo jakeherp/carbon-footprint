@@ -1,9 +1,10 @@
 /// <reference types="vite/client" />
-import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
+import type { QueryClient } from '@tanstack/react-query'
+import { HeadContent, Link, Outlet, Scripts, createRootRouteWithContext } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import appCss from '../index.css?url'
 
-export const Route = createRootRoute({
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
@@ -16,8 +17,22 @@ export const Route = createRootRoute({
     ],
   }),
   shellComponent: RootDocument,
-  component: Outlet,
+  component: RootLayout,
 })
+
+function RootLayout() {
+  return (
+    <>
+      {/* WCAG 2.4.1: skip the navigation on every page */}
+      <a className="skip-link" href="#main">Skip to main content</a>
+      <nav className="site-nav" aria-label="Main">
+        <Link to="/" activeOptions={{ exact: true }}>Footprint</Link>
+        <Link to="/readings">Half-hourly readings</Link>
+      </nav>
+      <Outlet />
+    </>
+  )
+}
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (
