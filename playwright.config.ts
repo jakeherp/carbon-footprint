@@ -26,7 +26,7 @@ export default defineConfig({
   ],
   webServer: {
     // --bypass-lock: allow this alongside a `pnpm dev` you may already have running
-    command: `pnpm exec vite --port ${PORT} --strictPort --bypass-lock`,
+    command: `pnpm exec vite dev --port ${PORT} --strictPort --bypass-lock`,
     url: `http://localhost:${PORT}`,
     env: { DEMO: '1' },
     reuseExistingServer: !CI,

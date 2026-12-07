@@ -1,4 +1,4 @@
-// Emission factors and estimates from Climatiq (via the Vite proxy, which adds auth).
+// Emission factors and estimates from Climatiq (via the /api/climatiq server route, which adds auth).
 import type { EmissionFactor } from './types'
 
 const BASE = '/api/climatiq/data/v1'

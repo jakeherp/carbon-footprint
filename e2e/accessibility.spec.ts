@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openDashboard } from './helpers.ts'
+import { openDashboard, openReadings } from './helpers.ts'
 
 // Automated WCAG 2.2 AA checks (axe-core) in every state the UI can be in, in both colour schemes.
 // Axe finds roughly a third of accessibility issues; the keyboard and screen-reader tests below cover
@@ -47,6 +47,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoViolations(page)
     })
 
+    test('half-hourly readings, sorted and filtered', async ({ page }) => {
+      await openReadings(page, '?days=30')
+      await expectNoViolations(page)
+      await page.getByRole('button', { name: 'Gas (kWh)' }).click()
+      await page.getByLabel('Time of day').selectOption('night')
+      await expect(page).toHaveURL(/time=night/)
+      await expectNoViolations(page)
+    })
+
     test('error states', async ({ page }) => {
       await page.route('**/api/flights**', (r) => r.fulfill({ status: 403, json: { error: 'Access denied' } }))
       await page.route('**/api/ollama/api/chat', (r) => r.fulfill({ status: 500, body: 'down' }))
@@ -66,10 +75,50 @@ test('reflows at 320 px without horizontal page scrolling (WCAG 1.4.10)', async 
   await expectNoViolations(page)
 })
 
+test('readings page reflows at 320 px; the table scrolls inside its own region', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await openReadings(page, '?days=30')
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+  await expectNoViolations(page)
+})
+
+test('a skip link moves focus past the navigation (WCAG 2.4.1)', async ({ page }) => {
+  await openDashboard(page)
+  await page.keyboard.press('Tab')
+  const skip = page.getByRole('link', { name: 'Skip to main content' })
+  await expect(skip).toBeFocused()
+  await expect(skip).toBeInViewport()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('main')).toBeFocused()
+})
+
+test('virtualised table exposes its full size and sort state to assistive technology', async ({ page }) => {
+  await openReadings(page, '?days=30')
+  const region = page.getByRole('region', { name: 'Half-hourly readings table' })
+  // The scroll region is a tab stop, so keyboard users can scroll it
+  await expect(region).toHaveAttribute('tabindex', '0')
+  const rowcount = Number(await region.getByRole('table').getAttribute('aria-rowcount'))
+  expect(rowcount).toBeGreaterThan(1000)
+  await expect(region.getByRole('columnheader')).toHaveCount(6)
+  for (const h of await region.getByRole('columnheader').all()) await expect(h).toHaveAttribute('aria-sort', /ascending|descending|none/)
+  // Every rendered row says where it sits in the whole table
+  const indexes = await region.locator('tbody tr[aria-rowindex]').evaluateAll((rows) => rows.map((r) => Number(r.getAttribute('aria-rowindex'))))
+  expect(indexes[0]).toBe(2)
+  expect(indexes.every((n, i) => i === 0 || n === indexes[i - 1] + 1)).toBe(true)
+  // Sort changes are announced
+  await region.getByRole('button', { name: 'Electricity (kWh)' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'sorted by Electricity (kWh), highest first' })).toBeVisible()
+})
+
 test('page has a language and a single h1', async ({ page }) => {
   await openDashboard(page)
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-GB')
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+  await openReadings(page)
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-GB')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+  await expect(page).toHaveTitle(/Half-hourly readings/)
 })
 
 test('every control is reachable and operable by keyboard', async ({ page }) => {

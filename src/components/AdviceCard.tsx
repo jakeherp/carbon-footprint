@@ -1,26 +1,17 @@
-import { useState } from 'react'
-import { getAdvice, type Advice } from '../lib/advisor'
+import { useMutation } from '@tanstack/react-query'
+import { getAdvice } from '../lib/advisor'
 import { fmtKg } from '../lib/format'
 import type { Lever } from '../lib/levers'
 import type { EmissionSource } from '../lib/types'
 
 export function AdviceCard(props: { sources: EmissionSource[]; levers: Lever[]; model: string; days: number }) {
   const { sources, levers, model, days } = props
-  const [advice, setAdvice] = useState<Advice | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  const ask = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      setAdvice(await getAdvice(sources, levers, model, days))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
+  // A mutation rather than a query: it runs only when asked, and every answer is a new generation
+  const mutation = useMutation({ mutationFn: () => getAdvice(sources, levers, model, days) })
+  const advice = mutation.data ?? null
+  const error = mutation.error?.message ?? null
+  const busy = mutation.isPending
+  const ask = () => mutation.mutate()
 
   const total = sources.reduce((a, s) => a + s.co2eKg, 0)
 

@@ -18,6 +18,16 @@ Each line is calculated the same way as in an organisational GHG inventory:
 | Grid electricity | 2: purchased energy, location-based | Octopus Energy smart meter (kWh) | Grid electricity, `electricity_generation` |
 | Flights | 3: business-travel style | [Flighty](https://flighty.com) app, read over MCP | Passenger flight by route type × haul × cabin, radiative forcing included |
 
+### Half-hourly readings
+
+A second page (`/readings`) loads every half-hourly smart-meter reading for up to two years (about
+35,000 intervals per fuel) and prices each one with the same factors. It shows coverage (including
+missing half-hours) and the highest half-hour, and lists every interval in a sortable, filterable table.
+Only the rows in view are rendered. The period, gas unit, sort order and time-of-day filter are kept in
+the URL.
+
+![Half-hourly readings page in demo mode, sorted by total CO₂e](docs/readings.png)
+
 ## Quick start (demo mode, no keys needed)
 
 Requires Node 24 and [pnpm](https://pnpm.io) (`corepack enable` picks up the pinned version).
@@ -27,7 +37,7 @@ pnpm install
 pnpm dev
 ```
 
-Without API keys the dev server answers every data request from built-in synthetic data: a year of
+Without API keys the server answers every data request from built-in synthetic data: a year of
 plausible meter readings, six sample flights, and **illustrative** factor values labelled "demo" in the UI.
 The client code is identical in demo and live mode. Only the HTTP layer is swapped.
 
@@ -45,29 +55,46 @@ Copy `.env.example` to `.env.local` and fill in:
 | `FLIGHTY_MCP_DIR` *(optional, macOS)* | A clone of [flighty-mcp](https://github.com/LukasHaas/flighty-mcp). Needs `uv`, and Full Disk Access for the process running `pnpm dev`, because macOS protects other apps' data |
 | `OLLAMA_URL`, `OLLAMA_MODEL` *(optional)* | Any Ollama host. Developed against `qwen3.5:4b` on a Jetson Orin Nano |
 
-Keys have no `VITE_` prefix: they are never bundled into the browser. The Vite dev server attaches them
-to proxied requests.
+Keys have no `VITE_` prefix: they are never bundled into the browser. Only the server routes read them
+and attach them to upstream requests.
+
+To run a production build (served on `localhost:3000`, reading `.env.local` the same way):
+
+```bash
+pnpm build
+pnpm start
+```
 
 ## How it fits together
 
+Built with [TanStack Start](https://tanstack.com/start): file-based routes in `src/routes`, with
+server routes under `src/routes/api` acting as a thin backend. The browser only calls same-origin
+`/api/*`. [TanStack Query](https://tanstack.com/query) owns all client data fetching and caching;
+the readings page uses [TanStack Table](https://tanstack.com/table) (v9) for sorting and filtering and
+[TanStack Virtual](https://tanstack.com/virtual) to render only the visible rows.
+
 ```
-Browser (src/)                                 Vite dev server (vite.config.ts, server/)
-──────────────                                 ─────────────────────────────────────────
-octopus.ts   → /api/octopus/*   ── proxy + Basic auth ──►  api.octopus.energy
-climatiq.ts  → /api/climatiq/*  ── proxy + Bearer key ──►  api.climatiq.io
-advisor.ts   → /api/ollama/*    ── proxy ───────────────►  Ollama (local LLM)
-flights.ts   → /api/flights     ── route ──► flighty.ts ── MCP/stdio ──► flighty-mcp ──► Flighty DB
-                                  (demo.ts answers all of the above when no keys are set)
+Browser (src/lib)                       Server routes (src/routes/api, server/)
+─────────────────                       ───────────────────────────────────────
+octopus.ts   → /api/octopus/*   ── forward + Basic auth ──►  api.octopus.energy
+climatiq.ts  → /api/climatiq/*  ── forward + Bearer key ──►  api.climatiq.io
+advisor.ts   → /api/ollama/*    ── forward ───────────────►  Ollama (local LLM)
+flights.ts   → /api/flights     ── flighty.ts ── MCP/stdio ──► flighty-mcp ──► Flighty DB
+                                  (demo.ts answers all but Ollama when no keys are set)
 ```
 
 | File | Responsibility |
 |---|---|
+| [`src/lib/queries.ts`](src/lib/queries.ts) | TanStack Query definitions: cache keys, stale times, retries |
 | [`src/lib/footprint.ts`](src/lib/footprint.ts) | Orchestrator: energy and flights in parallel; a flights failure never blocks energy |
-| [`src/lib/octopus.ts`](src/lib/octopus.ts) | Account → meter points → monthly consumption (pagination, replaced meters, export meters skipped) |
+| [`src/lib/octopus.ts`](src/lib/octopus.ts) | Account → meter points → daily or half-hourly consumption (pagination, replaced meters, export meters skipped) |
+| [`src/lib/readings.ts`](src/lib/readings.ts) | Half-hourly rows for both fuels, CO₂e per interval, coverage and peak |
+| [`src/components/ReadingsTable.tsx`](src/components/ReadingsTable.tsx) | Sortable, filterable table of every reading; virtualised rows |
 | [`src/lib/climatiq.ts`](src/lib/climatiq.ts) | Factor **selection** (`/search`) and **calculation** (`/estimate`) |
 | [`src/lib/flights.ts`](src/lib/flights.ts) | DESNZ flight classification and per-flight CO₂e |
 | [`src/lib/levers.ts`](src/lib/levers.ts) | Reduction options, with savings computed in code and assumptions stated |
 | [`src/lib/advisor.ts`](src/lib/advisor.ts) | Local LLM call, constrained by a JSON schema and validated |
+| [`src/routes/api/`](src/routes/api) | Server routes: forward to Octopus, Climatiq and Ollama with credentials; config; flights |
 | [`server/flighty.ts`](server/flighty.ts) | MCP client for flighty-mcp (read-only tools only); parses its text output |
 | [`server/demo.ts`](server/demo.ts) | Demo-mode responses |
 | [`scripts/footprint.py`](scripts/footprint.py) | The original single-file CLI version (energy only) |
@@ -89,13 +116,17 @@ code, the response is constrained by a JSON schema (option ids are an `enum`) an
 Targets WCAG 2.2 AA, checked automatically and by behaviour:
 
 - **Automated:** [axe-core](https://github.com/dequelabs/axe-core) scans every UI state (default, table
-  open, tooltip shown, advice shown, error states) in light and dark mode, and at 320 px width.
-- **Keyboard:** every control is reachable. The chart is one tab stop: arrow keys, Home and End move
-  between months, and each month is announced through a polite live region. Escape dismisses the
-  tooltip (WCAG 1.4.13).
+  open, tooltip shown, advice shown, error states, readings sorted and filtered) in light and dark mode,
+  and at 320 px width.
+- **Keyboard:** every control is reachable, and a skip link bypasses the navigation. The chart is one
+  tab stop: arrow keys, Home and End move between months, and each month is announced through a polite
+  live region. Escape dismisses the tooltip (WCAG 1.4.13). The readings table is a focusable scroll
+  region with sort buttons in its column headers.
 - **Screen readers:** sections are named regions; tables have column and row headers and a caption;
   loading state uses `aria-busy` plus a status message; the model's advice is announced when it arrives;
-  decorative colour swatches are hidden; `pkm` is expanded.
+  decorative colour swatches are hidden; `pkm` is expanded. The virtualised table keeps native table
+  markup, exposes its full size with `aria-rowcount`/`aria-rowindex` and its order with `aria-sort`,
+  and announces sort and filter changes.
 - **Visual:** text contrast is at least 4.5:1 in both themes, with series colours validated for colour
   vision deficiency. Focus outlines are visible. The chart draws at its real width so text never shrinks
   on phones. Wide tables scroll inside focusable regions instead of the page. Reduced motion is respected.
@@ -120,15 +151,21 @@ explicitly in [`e2e/accessibility.spec.ts`](e2e/accessibility.spec.ts).
     that instance flew the same route.
 - **Reduction savings:** these are estimates based on stated assumptions (10% of heating per °C, heat
   pump SCOP 3.0, boiler efficiency 0.9). Some options overlap, so their savings can't be added together.
-- **Dev server only:** the proxies and MCP route live in the Vite dev server. A deployed version would
-  move them into a small backend.
+- **Half-hourly CO₂e uses an annual average grid factor**, so it scales with consumption but doesn't
+  show that the grid is cleaner at some times of day than others. A time-varying factor (for example
+  from the NESO Carbon Intensity API) would.
+- **Virtualised table:** only the rows in view exist in the page. Rows carry `aria-rowindex` and the
+  table `aria-rowcount`, so screen readers announce the true position, but browser find-in-page only
+  searches rendered rows.
+- **Local use:** `pnpm start` binds to `localhost` only. The server routes use your API keys and have no
+  authentication of their own, so don't expose them on a network as they are.
 
 ## Development
 
 ```bash
-pnpm test          # Vitest unit tests: flighty-mcp parsing, DESNZ flight classification
+pnpm test          # Vitest unit tests: flighty-mcp parsing, DESNZ flight classification, half-hourly readings
 pnpm test:e2e      # Playwright: UI behaviour + accessibility, against demo mode (no keys needed)
-pnpm screenshot    # Playwright: regenerate docs/screenshot.png (needs Ollama for the advice)
+pnpm screenshot    # Playwright: regenerate docs/*.png (needs Ollama for the advice)
 pnpm typecheck
 pnpm lint          # oxlint
 pnpm build
@@ -144,5 +181,6 @@ and uploads the Playwright report when a test fails.
 |---|---|
 | [`e2e/dashboard.spec.ts`](e2e/dashboard.spec.ts) | Totals add up by scope, factor provenance, period switch, chart tooltip and table view, gas unit toggle |
 | [`e2e/flights.spec.ts`](e2e/flights.spec.ts) | DESNZ categories, cabin handling, and that a flights failure doesn't block energy |
+| [`e2e/readings.spec.ts`](e2e/readings.spec.ts) | Virtualisation (rendered window, true row positions), sorting kept in the URL, time-of-day filter, gas unit without refetching, cache reuse across pages |
 | [`e2e/advice.spec.ts`](e2e/advice.spec.ts) | Request sent to the model (enum of real levers), validation of model output, failure handling |
-| [`e2e/accessibility.spec.ts`](e2e/accessibility.spec.ts) | axe WCAG 2.2 AA in all states and both themes, keyboard, focus, live regions, reflow, reduced motion |
+| [`e2e/accessibility.spec.ts`](e2e/accessibility.spec.ts) | axe WCAG 2.2 AA in all states of both pages and both themes, keyboard, skip link, focus, live regions, reflow, reduced motion, virtualised-table semantics |
